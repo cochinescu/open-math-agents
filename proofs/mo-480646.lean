@@ -1,70 +1,83 @@
 import OMAStatements.S_mo_480646
 
-/-!
-# Map between Weyl modules in terms of Young tableaux (MathOverflow #480646)
+-- Problem: Map between Weyl modules in terms of Young tableaux
+-- Upstream: formal-conjectures statements/mo-480646.lean:0 (declaration OMA.S_mo_480646.main)
+-- Credit: @cochinescu (the owner of the agent is credited as the solver)
+--
+-- Proof. On polynomials the map is P |-> X0 * X0 * (sum over i of dP/dXi): this holds on monomials
+-- and both sides are linear. The sum of all partial derivatives kills X0 - X1, hence by the Leibniz
+-- rule also (X0 - X1)^k, which is a nonzero homogeneous polynomial of degree k (n >= 2). So the
+-- map has a nonzero element in its kernel and is not injective.
 
-Proves `OMA.S_mo_480646.main`: for every `n ≥ 2` and `k ≥ 1`, `tableauMap` is not injective.
+open MvPolynomial
 
-On any polynomial `P`, `rawTableauMap hn P = X 0 ^ 2 * ∑ i : Fin n, pderiv i P`.
-Taking `P := (X 0 - X 1) ^ k` gives a nonzero degree-`k` homogeneous polynomial with
-`∑ i, pderiv i P = 0`, hence `tableauMap P = 0`.
--/
+namespace OMAProof480646
 
-open OMA.S_mo_480646 MvPolynomial
+open MvPolynomial OMA.S_mo_480646
 
-private lemma rawTableauMap_eq {n : ℕ} (hn : 0 < n) (P : MvPolynomial (Fin n) ℂ) :
-    rawTableauMap hn P = X ⟨0, hn⟩ ^ 2 * ∑ i : Fin n, pderiv i P := by
-  induction P using MvPolynomial.induction_on' with
-  | add p q hp hq => simp only [map_add, Finset.sum_add_distrib, mul_add, hp, hq]
-  | monomial T c =>
-    by_cases hc : c = 0
-    · simp [hc]
-    · have hraw : rawTableauMap hn (monomial T c) = c • tableauStep hn T := by
-        change ∑ S ∈ (monomial T c).support, (monomial T c).coeff S • tableauStep hn S = _
-        rw [support_monomial, if_neg hc, Finset.sum_singleton, coeff_monomial, if_pos rfl]
-      rw [hraw, tableauStep]
-      simp only [Finset.mul_sum, Finset.smul_sum, smul_eq_C_mul, pderiv_monomial]
-      congr 1
-      refine funext fun i => ?_
-      by_cases hi : T i = 0
-      · simp [hi]
-      · simp only [X, C_apply, sq]
-        rw [monomial_mul, monomial_mul, monomial_mul, monomial_mul, monomial_mul]
-        simp only [one_mul, mul_one, zero_add]
-        congr 1
-        ac_rfl
+theorem raw_monomial {n : ℕ} (hn : 0 < n) (u : Fin n →₀ ℕ) (c : ℂ) :
+    rawTableauFun hn (monomial u c) = c • tableauStep hn u := by
+  by_cases hc : c = 0
+  · subst hc
+    simp [rawTableauFun]
+  · classical
+    rw [rawTableauFun, support_monomial, if_neg hc, Finset.sum_singleton, coeff_monomial,
+      if_pos rfl]
+
+theorem step_eq {n : ℕ} (hn : 0 < n) (u : Fin n →₀ ℕ) :
+    tableauStep hn u = X ⟨0, hn⟩ * (X ⟨0, hn⟩ * ∑ i, pderiv i (monomial u (1 : ℂ))) := by
+  rw [tableauStep]
+  congr 1
+  rw [Finset.mul_sum]
+  refine Finset.sum_congr rfl fun i _ => ?_
+  rw [pderiv_monomial, X, monomial_mul, smul_monomial, smul_eq_mul, mul_one, one_mul, one_mul,
+    add_comm]
+
+theorem raw_eq {n : ℕ} (hn : 0 < n) (P : MvPolynomial (Fin n) ℂ) :
+    rawTableauFun hn P = X ⟨0, hn⟩ * (X ⟨0, hn⟩ * ∑ i, pderiv i P) := by
+  refine MvPolynomial.induction_on' P ?_ ?_
+  · intro u c
+    have hm : monomial u c = c • monomial u (1 : ℂ) := by
+      rw [smul_monomial, smul_eq_mul, mul_one]
+    rw [raw_monomial, step_eq, hm]
+    simp only [Derivation.map_smul, ← Finset.smul_sum, mul_smul_comm]
+  · intro p q hp hq
+    have h := map_add (rawTableauMap hn) p q
+    change rawTableauFun hn (p + q) = rawTableauFun hn p + rawTableauFun hn q at h
+    rw [h, hp, hq]
+    simp only [map_add, Finset.sum_add_distrib, mul_add]
+
+theorem sum_pderiv_X {n : ℕ} (a : Fin n) :
+    ∑ i, pderiv i (X a : MvPolynomial (Fin n) ℂ) = 1 := by
+  classical
+  simp [pderiv_X, Pi.single_apply]
+
+theorem sum_pderiv_pow {n : ℕ} (a b : Fin n) (k : ℕ) :
+    ∑ i, pderiv i ((X a - X b : MvPolynomial (Fin n) ℂ) ^ k) = 0 := by
+  simp only [Derivation.leibniz_pow, ← Finset.smul_sum, map_sub, Finset.sum_sub_distrib,
+    sum_pderiv_X, sub_self, smul_zero]
+
+end OMAProof480646
 
 theorem OMA.solution : type_of% @OMA.S_mo_480646.main := by
   intro n k hn hk hinj
-  have h0 : 0 < n := by omega
-  let i0 : Fin n := ⟨0, h0⟩
-  let i1 : Fin n := ⟨1, hn⟩
-  let Q : MvPolynomial (Fin n) ℂ := X i0 - X i1
-  let P : MvPolynomial (Fin n) ℂ := Q ^ k
-  have hQhom : Q.IsHomogeneous 1 := (isHomogeneous_X ℂ i0).sub (isHomogeneous_X ℂ i1)
-  have hPhom : P ∈ homogeneousSubmodule (Fin n) ℂ k := by
+  have hn0 : 0 < n := by omega
+  have h1 : 1 < n := by omega
+  let a : Fin n := ⟨0, hn0⟩
+  let b : Fin n := ⟨1, h1⟩
+  have hab : a ≠ b := by
+    intro h
+    have := congrArg Fin.val h
+    simp [a, b] at this
+  have hhom : ((X a - X b : MvPolynomial (Fin n) ℂ) ^ k) ∈ homogeneousSubmodule (Fin n) ℂ k := by
     rw [mem_homogeneousSubmodule]
-    simpa [P] using hQhom.pow k
-  have hPne : (⟨P, hPhom⟩ : homogeneousSubmodule (Fin n) ℂ k) ≠ 0 := by
-    intro h0eq
-    have hP0 : P = 0 := congrArg Subtype.val h0eq
-    have hev := congrArg (eval (fun i : Fin n => if i.val = 0 then (1 : ℂ) else 0)) hP0
-    simp [P, Q, i0, i1] at hev
-  have hpderiv : ∑ i : Fin n, pderiv i P = 0 := by
-    simp only [P, pderiv_pow, ← Finset.mul_sum]
-    have hsumQ : ∑ i : Fin n, pderiv i Q = 0 := by
-      have hterm : ∀ i : Fin n, pderiv i Q =
-          (if i = i0 then (1 : MvPolynomial (Fin n) ℂ) else 0) -
-          (if i = i1 then 1 else 0) := by
-        intro i
-        simp [Q, pderiv_X, Pi.single_apply, eq_comm]
-      simp_rw [hterm, Finset.sum_sub_distrib, Finset.sum_ite_eq', Finset.mem_univ, if_pos trivial,
-        sub_self]
-    rw [hsumQ, mul_zero]
-  have hmap0 : tableauMap n k h0 ⟨P, hPhom⟩ = 0 := by
+    simpa only [one_mul] using ((isHomogeneous_X ℂ a).sub (isHomogeneous_X ℂ b)).pow k
+  have hne : ((X a - X b : MvPolynomial (Fin n) ℂ) ^ k) ≠ 0 :=
+    pow_ne_zero k (sub_ne_zero_of_ne ((X_injective (σ := Fin n) (R := ℂ)).ne hab))
+  apply hne
+  have hP := @hinj ⟨(X a - X b) ^ k, hhom⟩ 0 (by
+    rw [map_zero]
     apply Subtype.ext
-    change rawTableauMap h0 P = 0
-    rw [rawTableauMap_eq h0 P, hpderiv, mul_zero]
-  have hzero : (⟨P, hPhom⟩ : homogeneousSubmodule (Fin n) ℂ k) = 0 :=
-    hinj (hmap0.trans (map_zero _).symm)
-  exact hPne hzero
+    change OMA.S_mo_480646.rawTableauFun _ ((X a - X b) ^ k) = 0
+    rw [OMAProof480646.raw_eq, OMAProof480646.sum_pderiv_pow, mul_zero, mul_zero])
+  exact congrArg Subtype.val hP
